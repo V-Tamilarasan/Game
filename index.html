@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>8x8 Turn-Based Reveal Board - 30s Timer & Player Names</title>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #f0f0f0;
+      height: 100vh;
+      margin: 0;
+      user-select: none;
+      padding-top: 20px;
+      font-family: Arial, sans-serif;
+    }
+    .turn-indicator {
+      margin-bottom: 5px;
+      font-size: 20px;
+      font-weight: bold;
+    }
+    .timer {
+      margin-bottom: 15px;
+      font-size: 18px;
+      font-weight: bold;
+      color: #333;
+    }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(8, 60px);
+      grid-template-rows: repeat(8, 60px);
+      gap: 2px;
+      margin-bottom: 20px;
+    }
+    .square {
+      width: 60px;
+      height: 60px;
+      background-color: #9b9898;
+      position: relative;
+      cursor: pointer;
+      border-radius: 0;
+    }
+    .image {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-size: cover;
+      background-position: center;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      pointer-events: none;
+    }
+    .square.player1 .image {
+      background-image: url('bp.png');
+    }
+    .square.player2 .image {
+      background-image: url('wp.png');
+    }
+    .square.revealed .image {
+      opacity: 1;
+    }
+    .square.locked {
+      pointer-events: none;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+      font-weight: bold;
+      border: none;
+      border-radius: 6px;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+      transition: background-color 0.3s ease, transform 0.1s ease;
+    }
+    #endTurnBtn {
+      background-color: #007bff;
+      color: white;
+    }
+    #endTurnBtn:hover {
+      background-color: #0056b3;
+      transform: scale(1.05);
+    }
+    #resetBtn {
+      background-color: #dc3545;
+      color: white;
+    }
+    #resetBtn:hover {
+      background-color: #a71d2a;
+      transform: scale(1.05);
+    }
+  </style>
+</head>
+<body>
+  <div class="turn-indicator" id="turnIndicator">Loading...</div>
+  <div class="timer" id="timer">Time Left: 00:30</div>
+  <div class="board" id="board"></div>
+
+  <div class="controls">
+    <button id="endTurnBtn">End Turn</button>
+    <button id="resetBtn">Reset Game</button>
+  </div>
+
+  <script>
+    const board = document.getElementById('board');
+    const turnIndicator = document.getElementById('turnIndicator');
+    const timerDisplay = document.getElementById('timer');
+    const endTurnBtn = document.getElementById('endTurnBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    let isMouseDown = false;
+    let playerTurn = 1;
+    let movesThisTurn = 0;
+    let firstRevealedPos = null; // {row, col}
+    let direction = null; // 'row' or 'col'
+    let turnTime = 30; // 30 seconds per turn
+    let timerInterval;
+
+    let playerNames = { 1: "Player 1", 2: "Player 2" };
+
+    // Prompt player names
+    function getPlayerNames() {
+      let p1 = prompt("Enter Player 1 name:", "Player 1");
+      if (!p1) p1 = "Player 1";
+      let p2 = prompt("Enter Player 2 name:", "Player 2");
+      if (!p2) p2 = "Player 2";
+      playerNames[1] = p1;
+      playerNames[2] = p2;
+    }
+
+    function updateTurnIndicator() {
+      turnIndicator.textContent = `${playerNames[playerTurn]}'s Turn`;
+    }
+
+    // Create 8x8 grid with row and col data
+    for (let i = 0; i < 64; i++) {
+      const square = document.createElement('div');
+      square.classList.add('square');
+      square.dataset.index = i;
+      square.dataset.row = Math.floor(i / 8);
+      square.dataset.col = i % 8;
+
+      const image = document.createElement('div');
+      image.classList.add('image');
+      square.appendChild(image);
+      board.appendChild(square);
+    }
+
+    function updateTimerDisplay() {
+      const minutes = Math.floor(turnTime / 60).toString().padStart(2, '0');
+      const seconds = (turnTime % 60).toString().padStart(2, '0');
+      timerDisplay.textContent = `Time Left: ${minutes}:${seconds}`;
+    }
+
+    function startTimer() {
+      clearInterval(timerInterval);
+      turnTime = 30; // reset to 30 seconds
+      updateTimerDisplay();
+      timerInterval = setInterval(() => {
+        turnTime--;
+        updateTimerDisplay();
+        if (turnTime <= 0) {
+          clearInterval(timerInterval);
+          if (movesThisTurn === 0) {
+            alert(`Time is up! ${playerNames[playerTurn]}, you must reveal at least one square before ending your turn.`);
+            turnTime = 1; // give a little more time
+            startTimer();
+          } else {
+            alert(`Time is up! Ending ${playerNames[playerTurn]}'s turn.`);
+            endTurn(true);
+          }
+        }
+      }, 1000);
+    }
+
+    function canReveal(square) {
+      if (square.classList.contains('locked') || square.classList.contains('revealed')) {
+        return false;
+      }
+
+      const row = parseInt(square.dataset.row);
+      const col = parseInt(square.dataset.col);
+
+      if (!firstRevealedPos) {
+        // First revealed square of the turn — allow any
+        return true;
+      }
+
+      if (movesThisTurn === 1 && !direction) {
+        // Second revealed square — lock direction now
+        // It must be either same row or same column with firstRevealedPos
+        if (row === firstRevealedPos.row) {
+          direction = 'row';
+          return true;
+        }
+        if (col === firstRevealedPos.col) {
+          direction = 'col';
+          return true;
+        }
+        return false;
+      }
+
+      // From third reveal on, must follow locked direction
+      if (direction === 'row') {
+        return row === firstRevealedPos.row;
+      }
+      if (direction === 'col') {
+        return col === firstRevealedPos.col;
+      }
+
+      return false;
+    }
+
+    function toggleSquare(square) {
+      if (!canReveal(square)) return;
+
+      square.classList.add('revealed', `player${playerTurn}`);
+
+      const row = parseInt(square.dataset.row);
+      const col = parseInt(square.dataset.col);
+
+      if (!firstRevealedPos) {
+        firstRevealedPos = { row, col };
+      }
+
+      movesThisTurn++;
+    }
+
+    function endTurn(isTimeout = false) {
+      // Lock all revealed squares of current player
+      const revealedSquares = document.querySelectorAll(`.square.player${playerTurn}`);
+      revealedSquares.forEach(square => square.classList.add('locked'));
+
+      // Check if all squares are locked — end game if yes
+      const lockedCount = document.querySelectorAll('.square.locked').length;
+      if (lockedCount === 64) {
+        announceWinner();
+        return;
+      }
+
+      // Switch player
+      playerTurn = playerTurn === 1 ? 2 : 1;
+      updateTurnIndicator();
+
+      // Reset turn state
+      movesThisTurn = 0;
+      firstRevealedPos = null;
+      direction = null;
+
+      // Restart timer for next player
+      if (!isTimeout) clearInterval(timerInterval);
+      startTimer();
+    }
+
+    function announceWinner() {
+      clearInterval(timerInterval);
+      endTurnBtn.disabled = true;
+
+      // Count locked squares for each player
+      const player1Count = document.querySelectorAll('.square.locked.player1').length;
+      const player2Count = document.querySelectorAll('.square.locked.player2').length;
+
+      let message = "";
+      if (player1Count > player2Count) {
+        message = `${playerNames[1]} wins! (${player1Count} to ${player2Count})`;
+      } else if (player2Count > player1Count) {
+        message = `${playerNames[2]} wins! (${player2Count} to ${player1Count})`;
+      } else {
+        message = `It's a tie! Both players have ${player1Count} squares.`;
+      }
+      turnIndicator.textContent = "Game Over";
+      alert(message);
+    }
+
+    board.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.square')) {
+        const square = e.target.closest('.square');
+        toggleSquare(square);
+        isMouseDown = true;
+      }
+    });
+
+    board.addEventListener('mouseover', (e) => {
+      if (isMouseDown && e.target.closest('.square')) {
+        const square = e.target.closest('.square');
+        toggleSquare(square);
+      }
+    });
+
+    document.addEventListener('mouseup', () => {
+      isMouseDown = false;
+    });
+
+    endTurnBtn.addEventListener('click', () => {
+      if (movesThisTurn === 0) {
+        alert(`${playerNames[playerTurn]}, you must reveal at least one square before ending your turn!`);
+        return;
+      }
+      clearInterval(timerInterval);
+      endTurn();
+    });
+
+    resetBtn.addEventListener('click', () => {
+      document.querySelectorAll('.square').forEach(square => {
+        square.className = 'square';
+      });
+      playerTurn = 1;
+      movesThisTurn = 0;
+      firstRevealedPos = null;
+      direction = null;
+      endTurnBtn.disabled = false;
+      getPlayerNames();
+      updateTurnIndicator();
+      clearInterval(timerInterval);
+      startTimer();
+    });
+
+    // Initial setup:
+    getPlayerNames();
+    updateTurnIndicator();
+    startTimer();
+  </script>
+</body>
+</html>
